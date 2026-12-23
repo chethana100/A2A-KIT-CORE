@@ -17,6 +17,13 @@ def test_config_requires_at_least_one_skill():
         AgentConfig.model_validate(config)
 
 
+def test_config_rejects_unknown_settings():
+    with pytest.raises(ValidationError, match="auht"):
+        AgentConfig.model_validate(base_cfg(auht={"type": "api_key"}))
+    with pytest.raises(ValidationError, match="key_evn"):
+        AgentConfig.model_validate(base_cfg(auth={"type": "api_key", "key_evn": "MY_KEY"}))
+
+
 async def test_agent_card_advertises_a2a_protocol_v1(serve):
     running = serve(lambda task: "hello")
 
@@ -99,7 +106,7 @@ async def test_exception_in_agent_logic_does_not_break_server(serve):
         succeeded = await agent.ask("next")
 
     assert failed.state == "failed"
-    assert "invalid input" in failed.text
+    assert failed.text == "Agent error: internal error"  # details stay in the server log
     assert succeeded.ok
     assert succeeded.text == "ok"
 
@@ -193,3 +200,17 @@ async def test_sqlite_task_store_persists_tasks_across_server_restarts(tmp_path)
 
     assert restored.state == "completed"
     assert restored.text == "saved"
+
+
+@pytest.mark.parametrize("message, phrase", [
+    ("429 RESOURCE_EXHAUSTED for project secret-project", "quota exceeded"),
+    ("503 UNAVAILABLE at 10.0.0.5", "overloaded"),
+    ("401 bad key s3cret-key", "authentication"),
+    ("db password=s3cret-key at /srv/app", "internal error"),
+])
+def test_public_error_never_contains_exception_text(message, phrase):
+    from a2a_kit.errors import public_error
+    text = public_error(RuntimeError(message))
+    assert phrase in text
+    for private in ("secret-project", "10.0.0.5", "s3cret-key", "/srv/app"):
+        assert private not in text

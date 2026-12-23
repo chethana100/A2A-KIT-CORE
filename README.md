@@ -161,13 +161,19 @@ This separates agent configuration from the underlying communication infrastruct
 Example:
 
 ```yaml
-name: Calculator Agent
-description: Performs mathematical calculations
-url: http://localhost:9001
-version: "1.0.0"
-
-capabilities:
-  streaming: true
+agent:
+  name: Calculator Agent
+  description: Performs mathematical calculations
+  version: "1.0.0"
+server:
+  host: 127.0.0.1
+  port: 9001
+skills:
+  - id: calculate
+    name: Calculate
+    description: Evaluates a maths expression
+logic:
+  use: my_agent:handle   # the handle function in my_agent.py
 ```
 
 See the documentation for the complete configuration format.

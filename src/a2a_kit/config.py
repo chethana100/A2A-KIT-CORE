@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from a2a.types.a2a_pb2 import (
     AgentCapabilities,
@@ -24,7 +24,12 @@ from a2a.utils.constants import PROTOCOL_VERSION_CURRENT
 RPC_PATH = "/a2a"
 
 
-class SkillConfig(BaseModel):
+class _StrictModel(BaseModel):
+    """Rejects unknown settings, so a typo such as `auht:` cannot silently disable auth."""
+    model_config = ConfigDict(extra="forbid")
+
+
+class SkillConfig(_StrictModel):
     id: str
     name: str
     description: str
@@ -32,18 +37,18 @@ class SkillConfig(BaseModel):
     examples: list[str] = Field(default_factory=list)
 
 
-class ServerConfig(BaseModel):
+class ServerConfig(_StrictModel):
     host: str = "127.0.0.1"
     port: int = 9000
     public_url: str | None = None  # what OTHER agents use to reach us; defaults to host:port
 
 
-class LogicConfig(BaseModel):
+class LogicConfig(_StrictModel):
     use: str                         # "package.module:Attribute"
     options: dict = Field(default_factory=dict)
 
 
-class AuthConfig(BaseModel):
+class AuthConfig(_StrictModel):
     type: Literal["none", "api_key"] = "none"
     header: str = "X-API-Key"
     key_env: str = "A2A_API_KEY"     # the SECRET is read from this env var, never from YAML
@@ -52,20 +57,20 @@ class AuthConfig(BaseModel):
         return os.environ.get(self.key_env) if self.type == "api_key" else None
 
 
-class PeerConfig(BaseModel):
+class PeerConfig(_StrictModel):
     url: str
     key_env: str | None = None       # env var holding the API key for this peer
     header: str = "X-API-Key"
 
 
-class AgentMeta(BaseModel):
+class AgentMeta(_StrictModel):
     name: str
     description: str
     version: str = "0.1.0"
     organization: str | None = None
 
 
-class AgentConfig(BaseModel):
+class AgentConfig(_StrictModel):
     agent: AgentMeta
     server: ServerConfig = Field(default_factory=ServerConfig)
     streaming: bool = True

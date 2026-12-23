@@ -10,6 +10,7 @@ from a2a.server.tasks import TaskUpdater
 from a2a.types.a2a_pb2 import Role, TaskState
 
 from a2a_kit.contracts import AgentLogic, Failed, Final, NeedInput, Progress, TaskInput, Turn
+from a2a_kit.errors import public_error
 
 log = logging.getLogger("a2a_kit.server")
 
@@ -64,9 +65,9 @@ class LogicExecutor(AgentExecutor):
                     return
             # logic finished without a Final/NeedInput/Failed
             await updater.failed(updater.new_agent_message([new_text_part("Agent produced no result.")]))
-        except Exception as exc:  # report cleanly instead of crashing the stream
+        except Exception as exc:  # full details go to the server log only, never to the caller
             log.exception("task %s crashed", task.id)
-            await updater.failed(updater.new_agent_message([new_text_part(f"Agent error: {type(exc).__name__}: {exc}")]))
+            await updater.failed(updater.new_agent_message([new_text_part(f"Agent error: {public_error(exc)}")]))
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         tid = context.task_id or ""
