@@ -32,6 +32,11 @@ conversation turns, while `context_id` identifies the conversation. A handler
 can return a string or yield `Progress`, `NeedInput`, `Final`, and `Failed`
 updates.
 
+A handler can also be a normal function (`def` instead of `async def`) that
+returns its answer. It runs in a worker thread, so it can't block other
+requests, but several calls may run at once: protect any shared state. Inside
+an `async def` handler, avoid blocking calls such as `time.sleep`.
+
 ## 3. Describe the agent
 
 Create `agent.yaml` in the same directory:
@@ -84,3 +89,11 @@ asyncio.run(main())
 
 For a single final result, use `await agent.ask("Hello")`. The returned `Reply`
 exposes `text`, `data`, `state`, `task_id`, `context_id`, and `progress`.
+
+To continue a conversation, pass the `context_id` back. The agent then finds
+the earlier questions and answers in `task.history`:
+
+```python
+first = await agent.ask("My name is Asha")
+second = await agent.ask("What is my name?", context_id=first.context_id)
+```

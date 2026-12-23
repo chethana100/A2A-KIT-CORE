@@ -1,6 +1,7 @@
 """Adapter for plain Python: functions, async generators or AgentLogic objects."""
 from __future__ import annotations
 
+import asyncio
 import importlib
 import inspect
 from typing import Any, AsyncIterator
@@ -20,12 +21,21 @@ def _coerce(result: Any) -> Update:
     raise TypeError(f"Agent logic returned unsupported type: {type(result).__name__}")
 
 
+def _is_async(fn: Any) -> bool:
+    """True for async functions/generators, including objects with an async __call__."""
+    call = getattr(fn, "__call__", None)
+    return any(inspect.iscoroutinefunction(f) or inspect.isasyncgenfunction(f) for f in (fn, call))
+
+
 class _FunctionLogic:
     def __init__(self, fn):
         self._fn = fn
+        self._async = _is_async(fn)
 
     async def handle(self, task: TaskInput) -> AsyncIterator[Update]:
-        out = self._fn(task)
+        # A plain function would block the event loop, and with it every other request,
+        # so it runs in a worker thread. It must therefore be thread-safe.
+        out = self._fn(task) if self._async else await asyncio.to_thread(self._fn, task)
         if inspect.isasyncgen(out):
             async for item in out:
                 yield _coerce(item)

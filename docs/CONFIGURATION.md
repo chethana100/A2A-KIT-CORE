@@ -77,3 +77,23 @@ sqlite_path: a2a_tasks.db
 
 Install the extra with `python -m pip install "a2a-kit-core[sqlite]"`. The
 SQLite file is created by the server process as needed.
+
+## Conversation memory
+
+When a caller reuses a `context_id`, `task.history` contains the questions and
+answers of earlier tasks in that conversation, oldest first. Progress notes and
+error messages are left out. The 20 most recent tasks are remembered by default:
+
+```yaml
+history_tasks: 20   # 0 to 100; 0 remembers nothing between tasks
+```
+
+The memory lives in the task store, so with `task_store: memory` it is lost when
+the server stops. Use `sqlite` to keep it.
+
+The LangChain and LangGraph adapters send only the latest message to your chain
+or graph. Pass `build_input` to include `task.history`.
+
+All callers of an agent share one task store. Anyone with access to the agent can
+list its stored tasks and continue any conversation, so don't treat
+conversations as private between callers. Run separate agents if they must be.

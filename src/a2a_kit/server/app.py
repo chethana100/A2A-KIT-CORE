@@ -27,9 +27,10 @@ def build_app(config: AgentConfig, logic: LogicLike | None = None) -> Starlette:
     """`logic` may be passed directly (tests/embedding); otherwise config.logic.use is loaded."""
     resolved = to_logic(logic) if logic is not None else load_logic(config.logic.use, config.logic.options)
     card = config.to_agent_card()
+    store = _task_store(config)
     handler = DefaultRequestHandler(
-        agent_executor=LogicExecutor(resolved),
-        task_store=_task_store(config),
+        agent_executor=LogicExecutor(resolved, store, config.history_tasks),
+        task_store=store,
         agent_card=card,
     )
     routes = [*create_agent_card_routes(card), *create_jsonrpc_routes(handler, rpc_url=RPC_PATH)]

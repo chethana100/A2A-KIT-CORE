@@ -21,7 +21,7 @@ class TaskInput:
     text: str                                   # latest user message, as plain text
     context_id: str = ""                        # conversation id (same across turns)
     task_id: str = ""
-    history: list[Turn] = field(default_factory=list)  # earlier turns, oldest first
+    history: list[Turn] = field(default_factory=list)  # earlier turns of this conversation, oldest first
     metadata: dict[str, Any] = field(default_factory=dict)
 
 

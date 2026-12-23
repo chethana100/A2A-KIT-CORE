@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import httpx
 import pytest
@@ -214,3 +215,111 @@ def test_public_error_never_contains_exception_text(message, phrase):
     assert phrase in text
     for private in ("secret-project", "10.0.0.5", "s3cret-key", "/srv/app"):
         assert private not in text
+
+
+# ---- plain functions must not block the server --------------------------------
+async def test_plain_function_does_not_block_other_requests(serve):
+    release = threading.Event()
+
+    def slow(task):
+        release.wait(10)
+        return "slow done"
+
+    running = serve(slow)
+    async with RemoteAgent(running.url) as agent:
+        pending = asyncio.create_task(agent.ask("go"))
+        try:
+            await asyncio.sleep(0.3)
+            async with httpx.AsyncClient(timeout=3) as http:
+                card = await http.get(f"{running.url}/.well-known/agent-card.json")
+            assert card.status_code == 200
+            assert not pending.done()
+        finally:
+            release.set()
+        assert (await pending).text == "slow done"
+
+
+async def test_async_logic_stays_on_the_event_loop(serve):
+    class AsyncCallable:
+        async def __call__(self, task):
+            asyncio.get_running_loop()
+            return threading.current_thread().name
+
+    async def function(task):
+        return threading.current_thread().name
+
+    for logic in (AsyncCallable(), function):
+        async with RemoteAgent(serve(logic).url) as agent:
+            assert not (await agent.ask("x")).text.startswith("asyncio_")
+
+
+async def test_plain_function_error_becomes_failed_task(serve):
+    def broken(task):
+        raise ValueError("private detail")
+
+    async with RemoteAgent(serve(broken).url) as agent:
+        reply = await agent.ask("x")
+    assert reply.state == "failed" and "private detail" not in reply.text
+
+
+# ---- memory across tasks of one conversation -----------------------------------
+async def remember(task):
+    """Answers with the history it was given."""
+    if task.text == "crash":
+        raise ValueError("boom")
+    if task.text == "data":
+        yield Final(data={"n": 1})
+        return
+    if task.text == "ask":
+        yield NeedInput("Which one?")
+        return
+    yield Progress("thinking")
+    yield Final(text=" | ".join(f"{t.role}:{t.text}" for t in task.history) or "empty")
+
+
+async def test_new_task_sees_earlier_tasks_of_the_same_conversation(serve):
+    async with RemoteAgent(serve(remember).url) as agent:
+        first = await agent.ask("one")
+        second = await agent.ask("two", context_id=first.context_id)
+        third = await agent.ask("three", context_id=first.context_id)
+    assert first.text == "empty"
+    assert second.task_id != first.task_id
+    assert second.text == "user:one | agent:empty"          # no "thinking" progress note
+    assert third.text == f"user:one | agent:empty | user:two | agent:{second.text}"
+
+
+async def test_conversations_do_not_see_each_other(serve):
+    async with RemoteAgent(serve(remember).url) as agent:
+        await agent.ask("one")
+        other = await agent.ask("two")
+    assert other.text == "empty"
+
+
+async def test_memory_keeps_questions_and_data_but_not_error_text(serve):
+    async with RemoteAgent(serve(remember).url) as agent:
+        first = await agent.ask("data")
+        for text in ("crash", "ask"):
+            await agent.ask(text, context_id=first.context_id)
+        last = await agent.ask("end", context_id=first.context_id)
+    assert last.text == 'user:data | agent:{"n": 1.0} | user:crash | user:ask | agent:Which one?'
+
+
+@pytest.mark.parametrize("limit, expected", [(0, "empty"), (1, "user:two | agent:")])
+async def test_history_tasks_limits_the_memory(serve, limit, expected):
+    async with RemoteAgent(serve(remember, history_tasks=limit).url) as agent:
+        first = await agent.ask("one")
+        await agent.ask("two", context_id=first.context_id)
+        third = await agent.ask("three", context_id=first.context_id)
+    assert third.text.startswith(expected) and "user:one" not in third.text.split(" | ")[0]
+
+
+async def test_memory_survives_a_restart_with_sqlite(tmp_path):
+    pytest.importorskip("aiosqlite")
+    config = base_cfg(task_store="sqlite", sqlite_path=str(tmp_path / "tasks.db"))
+    with Running(config, remember) as server:
+        async with RemoteAgent(server.url) as agent:
+            first = await agent.ask("one")
+    with Running(config, remember) as server:
+        async with RemoteAgent(server.url) as agent:
+            second = await agent.ask("two", context_id=first.context_id)
+    assert second.text == "user:one | agent:empty"

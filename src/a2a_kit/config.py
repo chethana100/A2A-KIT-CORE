@@ -80,6 +80,7 @@ class AgentConfig(_StrictModel):
     peers: dict[str, PeerConfig] = Field(default_factory=dict)
     task_store: Literal["memory", "sqlite"] = "memory"   # sqlite keeps tasks across restarts
     sqlite_path: str = "a2a_tasks.db"
+    history_tasks: int = Field(default=20, ge=0, le=100)  # earlier tasks of a conversation to remember; 0 = none
 
     @model_validator(mode="after")
     def _need_a_skill(self):
