@@ -1,157 +1,242 @@
 # A2A-KIT-CORE
 
-A reusable Python communication layer for connecting independently developed
-agents over the [Agent2Agent (A2A) protocol](https://a2a-protocol.org/). It is
-built on the official A2A Python SDK and keeps your agent's application logic
-separate from its network interface.
+### A reusable Python framework for Agent-to-Agent (A2A) communication
 
-## Features
+A2A-KIT-CORE is a modular Python library built on Google's official **A2A (Agent2Agent) SDK**. It provides a reusable communication layer that allows independently developed AI agents to discover, communicate with, and delegate tasks to one another.
 
-- Serve plain Python agent logic through an A2A-compatible HTTP server.
-- Discover agents through their Agent Cards.
-- Stream progress and final results.
-- Resume tasks that need input, inspect task state, and cancel running tasks.
-- Protect endpoints with API-key authentication while keeping the Agent Card
-  public.
-- Persist tasks in memory by default, or use the optional SQLite task store.
-- Connect to remote agents with `RemoteAgent` and configure named peers in YAML.
-- Add optional LangChain and LangGraph adapters without requiring either
-  framework for core use.
+Instead of implementing A2A communication separately for every project, developers can use this core package and focus on building their agents' actual logic.
 
-## Requirements and installation
+---
 
-Python 3.10 or later is required.
+## Why A2A-KIT-CORE?
 
-Install the core package in your environment:
+When building multi-agent systems, communication between agents requires handling several things:
 
-```bash
-python -m pip install a2a-kit-core
+- Agent discovery through Agent Cards.
+- Sending requests to remote agents.
+- Receiving responses and streaming updates.
+- Managing task states and conversations.
+- Authentication and secure communication.
+- Integrating different agent frameworks.
+
+A2A-KIT-CORE provides reusable components for these responsibilities in one package.
+
+## Key Features
+
+- **Agent Card Generation:** Expose agent capabilities and endpoints.
+- **Reusable Server:** Serve Python agents through the A2A protocol.
+- **Remote Agent Client:** Discover and communicate with other agents.
+- **Streaming Support:** Receive progress updates and responses.
+- **Task Management:** Support task inspection and cancellation.
+- **Authentication:** Optional API-key-based protection.
+- **Framework Adapters:** Integrate custom Python logic, LangChain and LangGraph.
+- **Persistence:** Optional SQLite support.
+- **CLI:** Start agents and inspect their configurations through command-line tools.
+
+## Architecture
+
+```text
+                 A2A-KIT-CORE
+                       |
+          +------------+------------+
+          |            |            |
+       Server       Client       Adapters
+          |            |            |
+      A2A Server   RemoteAgent   Custom Python
+          |            |         LangChain
+          |            |         LangGraph
+          +------------+------------+
+                       |
+               Official A2A SDK
+                       |
+                Remote Agents
 ```
 
-For local development from a checkout:
+The core communication layer is separated from individual agent implementations. This allows the same infrastructure to be reused across different projects.
 
-```bash
-python -m pip install -e ".[dev]"
+## Project Structure
+
+```text
+A2A-KIT-CORE/
+│
+├── src/
+│   └── a2a_kit/
+│       ├── adapters/
+│       │   ├── custom.py
+│       │   ├── langchain.py
+│       │   └── langgraph.py
+│       │
+│       ├── client/
+│       │   └── remote.py
+│       │
+│       ├── server/
+│       │   ├── app.py
+│       │   └── bridge.py
+│       │
+│       ├── cli.py
+│       ├── config.py
+│       ├── contracts.py
+│       └── security.py
+│
+├── docs/
+│   ├── CONFIGURATION.md
+│   └── GETTING_STARTED.md
+│
+├── tests/
+│
+├── .env.example
+├── pyproject.toml
+└── README.md
 ```
 
-Install only the optional integrations you need:
+## Installation
+
+Clone the repository:
 
 ```bash
-python -m pip install "a2a-kit-core[langchain]"
-python -m pip install "a2a-kit-core[langgraph]"
-python -m pip install "a2a-kit-core[sqlite]"
+git clone https://github.com/chethana100/A2A-KIT-CORE.git
+cd A2A-KIT-CORE
 ```
 
-## Write an agent
+Create and activate a virtual environment:
 
-Implement an async function or async generator using the framework-neutral
-contract:
+**Windows:**
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+**Linux / macOS:**
+```bash
+python -m venv .venv
+source .venv/bin/activate
+```
+
+Install the package:
+
+```bash
+python -m pip install -e .
+```
+
+### Optional integrations
+
+Install additional dependencies depending on your requirements:
+
+```bash
+pip install -e ".[langchain]"
+pip install -e ".[langgraph]"
+pip install -e ".[sqlite]"
+pip install -e ".[dev]"
+```
+
+Install all optional integrations:
+
+```bash
+pip install -e ".[langchain,langgraph,sqlite,dev]"
+```
+
+## Quick Example
+
+A simple custom Python agent can be implemented using the provided response contracts:
 
 ```python
-# my_agent.py
 from a2a_kit import Final, Progress
-
 
 async def handle(task):
     yield Progress("Processing request...")
-    yield Final(text=f"Received: {task.text}")
+
+    yield Final(
+        text=f"Received: {task.text}"
+    )
 ```
 
-The function receives a `TaskInput` with `text`, `history`, `context_id`,
-`task_id`, and `metadata`. Logic may yield `Progress`, `NeedInput`, `Final`, or
-`Failed`. Returning a plain string is also supported.
+The agent's processing logic can then be connected to the reusable A2A server.
 
-Describe the agent in `agent.yaml`:
+## Agent Configuration
+
+Each agent can have its own `agent.yaml` file describing its identity, endpoint and capabilities.
+
+This separates agent configuration from the underlying communication infrastructure.
+
+Example:
 
 ```yaml
-agent:
-  name: Example Agent
-  description: Receives a message and echoes it back.
-server:
-  host: 127.0.0.1
-  port: 9001
-skills:
-  - id: echo
-    name: Echo
-    description: Echoes the caller's message.
-    tags: [example]
-logic:
-  use: my_agent:handle
+name: Calculator Agent
+description: Performs mathematical calculations
+url: http://localhost:9001
+version: "1.0.0"
+
+capabilities:
+  streaming: true
 ```
 
-Start it from the directory containing `my_agent.py` and `agent.yaml`:
+See the documentation for the complete configuration format.
+
+## Command Line Interface
+
+A2A-KIT-CORE provides a CLI for common operations.
+
+```bash
+a2a-kit --help
+```
+
+Start an agent:
 
 ```bash
 a2a-kit serve --config agent.yaml
 ```
 
-The CLI adds the configuration directory and current working directory to the
-import path so a local module can be used as `logic.use`.
-
-## Connect to a remote agent
-
-```python
-import asyncio
-
-from a2a_kit.client import RemoteAgent
-
-
-async def main():
-    async with RemoteAgent("http://localhost:9001") as agent:
-        reply = await agent.ask("Hello")
-        print(reply.text)
-
-
-asyncio.run(main())
-```
-
-`reply` provides the task `state`, response `text`, structured `data`, task and
-context IDs, and collected progress messages. For event-by-event updates, use
-`agent.stream(text)`. Pass `api_key="..."` to `RemoteAgent` when the remote agent
-requires authentication.
-
-## Architecture
-
-```text
-Your agent logic
-    └── TaskInput / Progress / NeedInput / Final / Failed
-          └── a2a_kit adapter and server bridge
-                └── official A2A Python SDK
-                      └── HTTP JSON-RPC, streaming, and Agent Cards
-
-Your client
-    └── RemoteAgent
-          └── official A2A Python SDK
-```
-
-The built-in `custom` adapter normalizes functions and `.handle(task)` objects.
-`LangChainLogic` and `LangGraphLogic` are separate optional modules; install
-their matching extras to use those frameworks.
-
-## Configuration and operations
-
-See [Getting Started](docs/GETTING_STARTED.md) for a complete configuration
-example, and [Configuration](docs/CONFIGURATION.md) for authentication, peer
-discovery, and persistence settings.
-
-Useful CLI commands:
+Generate or inspect an Agent Card:
 
 ```bash
-a2a-kit card http://localhost:9001
-a2a-kit ask http://localhost:9001 "Hello"
+a2a-kit card --config agent.yaml
 ```
 
-## Tests
+## Framework Integrations
+
+| Integration | Purpose |
+|---|---|
+| Custom Python | Connect regular Python agent logic |
+| LangChain | Connect LangChain-based agents |
+| LangGraph | Connect graph-based agent workflows |
+
+These integrations are optional, so projects only need to install the dependencies they use.
+
+## Testing
+
+Run the test suite:
 
 ```bash
-python -m pip install -e ".[dev,sqlite]"
-python -m pytest
+pytest
 ```
 
-The test suite uses local stand-in agents and does not require external model
-APIs or API credentials.
+## Documentation
+
+- [Getting Started](docs/GETTING_STARTED.md)
+- [Configuration Guide](docs/CONFIGURATION.md)
+
+## Technology Stack
+
+- Python
+- Google's A2A Python SDK
+- FastAPI / Uvicorn
+- HTTPX
+- Pydantic
+- PyYAML
+- LangChain (optional)
+- LangGraph (optional)
+- SQLite (optional)
+
+## Project Status
+
+**Version:** 0.1.0
+
+The initial core implementation is available. Features and integrations may evolve as development continues.
 
 ## License
 
-No license has been selected for this repository yet. Until a license is added,
-do not assume that redistribution or reuse is permitted.
+No open-source license has been selected yet. Reuse and redistribution permissions have not been established.
+
+---
+
+**Built to make Agent-to-Agent communication reusable, modular and easier to integrate.**
